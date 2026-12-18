@@ -2,7 +2,7 @@
 import useUserData from "../hooks/GetUserData"; // user data hook
 import { useUser } from "@clerk/nextjs"; // Import both useUser for clerk user management
 import "./styles/dashboard-page-styles.css";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation"; // Correct import for useRouter
 import InfoPopup from "../components/InfoPopup"; // Import InfoPopup component
 import { FaInfoCircle, FaStar, FaRegStar } from "react-icons/fa"; // Import icons
@@ -54,6 +54,10 @@ interface FlaskResponse {
   };
 }
 
+type GeneralAnalysisRequest = {
+  type: "getgeneralanalysis" | "redogeneralanalysis";
+};
+
 export default function Dashboard() {
   const { userData, loading } = useUserData(); // get user data
   const { user, isLoaded: clerkLoaded } = useUser(); // Use Clerk hook for user management
@@ -67,6 +71,8 @@ export default function Dashboard() {
   const [response, setResponse] = useState<FlaskResponse | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isApiLoading, setIsApiLoading] = useState<boolean>(false);
+  const pendingRequests = useRef(0);
+  const [isRefreshLoading, setIsRefreshLoading] = useState(false);
   const [progress, setProgress] = useState<number>(0); // Add state for progress
   const [countdown, setCountdown] = useState<string>(""); // Add state for countdown
   const [remainingTime, setRemainingTime] = useState<number>(0); // Add state for processing time remaining
@@ -120,22 +126,6 @@ export default function Dashboard() {
         section.scrollIntoView({ behavior: "smooth" });
       }
     }, 100);
-  };
-
-  const incrementProgress = () => {
-    setProgress((prevProgress) => {
-      if (prevProgress >= 95) {
-        // if at 90 pause it so it dose reach 100
-        return 95;
-      }
-
-      // Update remaining time based on progress
-      if (remainingTime > 0) {
-        setRemainingTime((prevTime) => Math.max(prevTime - 1, 0));
-      }
-
-      return prevProgress + 1;
-    });
   };
 
   // Function to calculate time remaining until midnight Eastern Time.
@@ -260,10 +250,26 @@ export default function Dashboard() {
     return () => clearInterval(timer);
   }, []);
 
-  // Calculate estimated processing time for API call
-  const calculateProcessingTime = () => {
-    return 180;
-  };
+  useEffect(() => {
+    if (!isApiLoading) return;
+
+    const countdownInterval = setInterval(() => {
+      setRemainingTime((previous) => Math.max(previous - 1, 1));
+    }, 1000);
+    const progressInterval = setInterval(
+      () => {
+        setProgress((previous) =>
+          Math.min(previous + (isRefreshLoading ? 1 : 18), 95),
+        );
+      },
+      isRefreshLoading ? 3000 : 1000,
+    );
+
+    return () => {
+      clearInterval(countdownInterval);
+      clearInterval(progressInterval);
+    };
+  }, [isApiLoading, isRefreshLoading]);
 
   // Handle refresh button click
   const handleRefresh = () => {
@@ -280,17 +286,17 @@ export default function Dashboard() {
     handel_flask_call({ type: "redogeneralanalysis" });
   };
 
-  const handel_flask_call = async (request: any) => {
+  const handel_flask_call = async (request: GeneralAnalysisRequest) => {
     console.log("Sending data to flask");
-    setIsApiLoading(true);
-    setApiError(null);
-    setProgress(10); // Set initial progress
-
-    // Calculate and set the initial remaining time
-    const estimatedTime = calculateProcessingTime();
-    setRemainingTime(estimatedTime);
-
-    const interval = setInterval(incrementProgress, 3000); // Increment progress every 3000ms
+    if (pendingRequests.current === 0) {
+      const isRefresh = request.type === "redogeneralanalysis";
+      setIsApiLoading(true);
+      setIsRefreshLoading(isRefresh);
+      setApiError(null);
+      setProgress(10);
+      setRemainingTime(isRefresh ? 180 : 5);
+    }
+    pendingRequests.current += 1;
 
     try {
       const response: AxiosResponse<FlaskResponse> = await axios.get(
@@ -300,7 +306,6 @@ export default function Dashboard() {
       console.log("Response from Flask");
       console.log(response.data);
       setResponse(response.data as FlaskResponse);
-      setProgress(100); // Set progress to 100 when data is fetched
 
       // Only track analytics if request is successful
       if (isUserLoggedIn && userData) {
@@ -321,8 +326,10 @@ export default function Dashboard() {
       console.error("Error fetching data from Flask:", error);
       setApiError("Failed to load data. Please try again later.");
     } finally {
-      setIsApiLoading(false);
-      clearInterval(interval);
+      pendingRequests.current -= 1;
+      if (pendingRequests.current === 0) {
+        setIsApiLoading(false);
+      }
     }
   };
 
@@ -521,7 +528,10 @@ export default function Dashboard() {
         </div>
         {remainingTime > 0 && (
           <p className="mt-2 text-sm text-gray-300">
-            Estimated time: {remainingTime} seconds remaining
+            Estimated time:{" "}
+            {remainingTime === 1
+              ? "about 1 second or longer"
+              : `${remainingTime} seconds remaining`}
           </p>
         )}
       </div>
