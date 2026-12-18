@@ -54,6 +54,10 @@ interface FlaskResponse {
   };
 }
 
+type GeneralAnalysisRequest = {
+  type: "getgeneralanalysis" | "redogeneralanalysis";
+};
+
 export default function Dashboard() {
   const { userData, loading } = useUserData(); // get user data
   const { user, isLoaded: clerkLoaded } = useUser(); // Use Clerk hook for user management
@@ -120,22 +124,6 @@ export default function Dashboard() {
         section.scrollIntoView({ behavior: "smooth" });
       }
     }, 100);
-  };
-
-  const incrementProgress = () => {
-    setProgress((prevProgress) => {
-      if (prevProgress >= 95) {
-        // if at 90 pause it so it dose reach 100
-        return 95;
-      }
-
-      // Update remaining time based on progress
-      if (remainingTime > 0) {
-        setRemainingTime((prevTime) => Math.max(prevTime - 1, 0));
-      }
-
-      return prevProgress + 1;
-    });
   };
 
   // Function to calculate time remaining until midnight Eastern Time.
@@ -260,11 +248,6 @@ export default function Dashboard() {
     return () => clearInterval(timer);
   }, []);
 
-  // Calculate estimated processing time for API call
-  const calculateProcessingTime = () => {
-    return 180;
-  };
-
   // Handle refresh button click
   const handleRefresh = () => {
     // no log in no refresh :(
@@ -280,17 +263,22 @@ export default function Dashboard() {
     handel_flask_call({ type: "redogeneralanalysis" });
   };
 
-  const handel_flask_call = async (request: any) => {
+  const handel_flask_call = async (request: GeneralAnalysisRequest) => {
     console.log("Sending data to flask");
     setIsApiLoading(true);
     setApiError(null);
     setProgress(10); // Set initial progress
 
-    // Calculate and set the initial remaining time
-    const estimatedTime = calculateProcessingTime();
+    const isRefresh = request.type === "redogeneralanalysis";
+    const estimatedTime = isRefresh ? 180 : 5;
     setRemainingTime(estimatedTime);
 
-    const interval = setInterval(incrementProgress, 3000); // Increment progress every 3000ms
+    const countdownInterval = setInterval(() => {
+      setRemainingTime((previous) => Math.max(previous - 1, 0));
+    }, 1000);
+    const progressInterval = setInterval(() => {
+      setProgress((previous) => Math.min(previous + (isRefresh ? 1 : 18), 95));
+    }, isRefresh ? 3000 : 1000);
 
     try {
       const response: AxiosResponse<FlaskResponse> = await axios.get(
@@ -322,7 +310,8 @@ export default function Dashboard() {
       setApiError("Failed to load data. Please try again later.");
     } finally {
       setIsApiLoading(false);
-      clearInterval(interval);
+      clearInterval(countdownInterval);
+      clearInterval(progressInterval);
     }
   };
 
