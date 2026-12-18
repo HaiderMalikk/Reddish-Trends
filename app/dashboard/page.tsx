@@ -142,18 +142,67 @@ export default function Dashboard() {
   const calculateTimeUntilMidnightEST = () => {
     const now = new Date();
 
-    // Convert to EST (UTC-5)
-    const estOffset = -5 * 60; // EST offset in minutes
-    const utcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
-    const estMinutes = (utcMinutes + estOffset + 24 * 60) % (24 * 60);
+    const timeZone = "America/New_York";
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
 
-    // Calculate minutes until midnight EST
-    const minutesUntilMidnight = 24 * 60 - estMinutes;
+    const parts = Object.fromEntries(
+      formatter
+        .formatToParts(now)
+        .filter((part) => part.type !== "literal")
+        .map((part) => [part.type, Number(part.value)]),
+    );
 
-    // Convert to hours and minutes
-    const hours = Math.floor(minutesUntilMidnight / 60);
-    const minutes = minutesUntilMidnight % 60;
-    const seconds = 59 - now.getSeconds();
+    const nextMidnightWallTime = new Date(
+      Date.UTC(parts.year, parts.month - 1, parts.day + 1),
+    );
+    const nextMidnightYear = nextMidnightWallTime.getUTCFullYear();
+    const nextMidnightMonth = nextMidnightWallTime.getUTCMonth() + 1;
+    const nextMidnightDay = nextMidnightWallTime.getUTCDate();
+
+    let nextMidnight = nextMidnightWallTime.getTime();
+    for (
+      let offsetMinutes = -14 * 60;
+      offsetMinutes <= 14 * 60;
+      offsetMinutes += 15
+    ) {
+      const candidate =
+        nextMidnightWallTime.getTime() - offsetMinutes * 60 * 1000;
+      const candidateParts = Object.fromEntries(
+        formatter
+          .formatToParts(new Date(candidate))
+          .filter((part) => part.type !== "literal")
+          .map((part) => [part.type, Number(part.value)]),
+      );
+
+      if (
+        candidateParts.year === nextMidnightYear &&
+        candidateParts.month === nextMidnightMonth &&
+        candidateParts.day === nextMidnightDay &&
+        candidateParts.hour === 0 &&
+        candidateParts.minute === 0 &&
+        candidateParts.second === 0
+      ) {
+        nextMidnight = candidate;
+        break;
+      }
+    }
+
+    const remainingSeconds = Math.max(
+      0,
+      Math.floor((nextMidnight - now.getTime()) / 1000),
+    );
+    const hours = Math.floor(remainingSeconds / 3600);
+    const minutes = Math.floor((remainingSeconds % 3600) / 60);
+    const seconds = remainingSeconds % 60;
 
     // Format as HH:MM:SS
     return `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
@@ -168,7 +217,7 @@ export default function Dashboard() {
 
     // Create a Date object in the EST timezone
     const estDate = new Date(
-      Date.UTC(year, month - 1, day, hour + 4, minute, second),
+      Date.UTC(year, month - 1, day, hour, minute, second),
     );
 
     // Convert to the user's local time
